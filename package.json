@@ -1,0 +1,11 @@
+{
+  "name": "bookmarks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "个人书签站：Node 24 + node:sqlite，零 npm 依赖",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/"
+  }
+}

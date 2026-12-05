@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#4f46e5" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="我的书签" />
+<meta name="description" content="我的书签 — 登录或注册" />
+<title>登录 · 我的书签</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<!-- 首屏主题引导：同步加载、先于样式表，避免深色模式闪白（CSP 禁止内联 script） -->
+<script src="/theme-boot.js"></script>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body class="auth-page">
+
+  <main class="auth-card">
+    <aside class="auth-aside">
+      <div class="auth-brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#a5b4fc" />
+              <stop offset="0.55" stop-color="#e0e7ff" />
+              <stop offset="1" stop-color="#67e8f9" />
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="32" height="32" rx="9" fill="url(#logo-grad)" />
+          <path d="M11.2 8.2h9.6a1.9 1.9 0 0 1 1.9 1.9v13.4L16 19.4l-6.7 4.1V10.1a1.9 1.9 0 0 1 1.9-1.9Z"
+                fill="#312e81" opacity="0.9" />
+        </svg>
+        <span>我的书签</span>
+      </div>
+
+      <h1>你常去的网站，<br />都在<em>一页</em>之内。</h1>
+      <p>
+        自建的私人书签页：打开就是全部书签，输入即搜，键盘全流程。
+        书签、标签、访问统计都只属于你自己。
+      </p>
+
+      <ul class="auth-points">
+        <li>
+          <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12.5 4.2 4.2L19 7" />
+          </svg>
+          输入即搜，零等待
+        </li>
+        <li>
+          <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12.5 4.2 4.2L19 7" />
+          </svg>
+          Chrome / Edge / Firefox 书签文件直接导入
+        </li>
+        <li>
+          <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12.5 4.2 4.2L19 7" />
+          </svg>
+          数据严格隔离，别人看不到你的收藏
+        </li>
+        <li>
+          <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12.5 4.2 4.2L19 7" />
+          </svg>
+          深浅色主题，手机也能顺手用
+        </li>
+      </ul>
+    </aside>
+
+    <section class="auth-panel">
+      <div class="auth-head">
+        <h2 id="auth-title">欢迎回来</h2>
+        <p id="auth-desc">登录后继续使用你的书签</p>
+      </div>
+
+      <div class="auth-tabs" role="tablist" aria-label="登录或注册">
+        <button class="auth-tab is-on" type="button" role="tab" data-mode="login"
+                aria-selected="true" id="tab-login">登录</button>
+        <button class="auth-tab" type="button" role="tab" data-mode="register"
+                aria-selected="false" id="tab-register">注册</button>
+      </div>
+
+      <form class="auth-form" id="auth-form" novalidate>
+        <div class="field">
+          <label class="field-label" for="name">用户名</label>
+          <input id="name" class="input" type="text" name="username" autocomplete="username"
+                 autocapitalize="off" spellcheck="false" placeholder="3–32 个字符，支持中文" required />
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="pass">密码</label>
+          <div class="pw-wrap">
+            <input id="pass" class="input" type="password" name="password"
+                   autocomplete="current-password" placeholder="至少 8 个字符" required />
+            <button class="pw-toggle" type="button" id="pw-toggle" aria-label="显示密码" title="显示密码"></button>
+          </div>
+          <p class="hint" id="pass-hint" hidden>注册密码至少 8 个字符，别忘了。</p>
+        </div>
+
+        <div class="field" id="invite-field">
+          <label class="field-label" for="invite">邀请码</label>
+          <input id="invite" class="input input-code" type="text" name="code"
+                 autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"
+                 placeholder="AB3D-7K9P" aria-describedby="invite-hint" />
+          <p class="hint" id="invite-hint">向站长索取邀请码，注册时填一次就行。</p>
+        </div>
+
+        <div class="auth-error" id="auth-error" role="alert"></div>
+
+        <button class="btn btn-primary auth-submit" type="submit" id="submit">登录</button>
+      </form>
+
+      <div class="auth-foot">
+        <span id="foot-hint">第一次来？先注册一个账号。</span>
+        <button class="theme-btn" type="button" data-theme-toggle>
+          <span class="theme-icon"></span>
+          <span data-theme-label>深色</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast-host" id="toast-host" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/login.js"></script>
+</body>
+</html>

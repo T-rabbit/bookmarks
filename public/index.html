@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#4f46e5" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="我的书签" />
+<meta name="description" content="我的书签 — 快速、键盘优先的个人书签页" />
+<title>我的书签</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<!-- 首屏主题引导：同步加载、先于样式表，避免深色模式闪白（CSP 禁止内联 script） -->
+<script src="/theme-boot.js"></script>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body class="app-page">
+
+  <!-- ============ 顶栏 ============ -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="我的书签 首页">
+        <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#6366f1" />
+              <stop offset="0.55" stop-color="#4f46e5" />
+              <stop offset="1" stop-color="#22d3ee" />
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="32" height="32" rx="9" fill="url(#logo-grad)" />
+          <path d="M11.2 8.2h9.6a1.9 1.9 0 0 1 1.9 1.9v13.4L16 19.4l-6.7 4.1V10.1a1.9 1.9 0 0 1 1.9-1.9Z"
+                fill="#ffffff" opacity="0.96" />
+        </svg>
+        <span class="brand-name">我的书签</span>
+      </a>
+
+      <div class="search" role="search">
+        <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.2" />
+          <path d="M15.6 15.6 20 20" />
+        </svg>
+        <input id="q" class="search-input" type="text" inputmode="search" enterkeyhint="go"
+               placeholder="搜索标题、网址、描述、标签…" autocomplete="off" autocapitalize="off"
+               spellcheck="false" aria-label="搜索书签" aria-keyshortcuts="/ Control+K" />
+        <button id="q-clear" class="search-clear" type="button" aria-label="清空搜索" hidden>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="select-wrap" title="排序方式">
+          <span class="sr-only">排序方式</span>
+          <select id="sort" class="select">
+            <option value="created">最近添加</option>
+            <option value="clicked">最近访问</option>
+            <option value="popular">最常访问</option>
+            <option value="title">标题 A→Z</option>
+            <option value="custom">自定义顺序</option>
+          </select>
+          <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </label>
+
+        <button id="add" class="btn btn-primary" type="button" aria-keyshortcuts="n">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span class="label">添加</span>
+        </button>
+
+        <button id="theme" class="btn btn-ghost" type="button" data-theme-toggle aria-label="切换深浅色主题" title="切换主题 (T)">
+          <span class="theme-icon"></span>
+        </button>
+
+        <div class="user-wrap">
+          <button id="user-btn" class="avatar" type="button" aria-haspopup="menu"
+                  aria-expanded="false" aria-label="账户菜单" title="账户"></button>
+          <div id="user-menu" class="user-menu" role="menu" hidden>
+            <div class="user-menu-head">
+              <div class="user-menu-name">
+                <span id="user-name" class="name-text"></span>
+                <span id="user-owner" class="badge-owner" hidden>站长</span>
+              </div>
+              <div class="user-menu-sub" id="user-sub">已登录</div>
+            </div>
+            <!-- 仅站长可见：邀请码管理（isOwner 为真时由 app.js 取消 hidden） -->
+            <button class="menu-item" id="menu-invites" type="button" role="menuitem" hidden>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 9.5A2.5 2.5 0 0 1 6.5 7h11A2.5 2.5 0 0 1 20 9.5a2.5 2.5 0 0 0 0 5A2.5 2.5 0 0 1 17.5 17h-11A2.5 2.5 0 0 1 4 14.5a2.5 2.5 0 0 0 0-5Z" />
+                <path d="M10 8v1.5M10 11.2v1.5M10 14.5V16" />
+              </svg>
+              邀请码
+            </button>
+            <button class="menu-item" id="menu-import" type="button" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 16V4M7.5 8.5 12 4l4.5 4.5" />
+                <path d="M5 20h14" />
+              </svg>
+              导入书签
+            </button>
+            <button class="menu-item" id="menu-export" type="button" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v12M7.5 11.5 12 16l4.5-4.5" />
+                <path d="M5 20h14" />
+              </svg>
+              导出书签
+            </button>
+            <button class="menu-item" id="menu-password" type="button" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="11" width="16" height="9" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              修改密码
+            </button>
+            <button class="menu-item is-danger" id="menu-logout" type="button" role="menuitem">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 12H4M8 8l-4 4 4 4" />
+                <path d="M14 5h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4" />
+              </svg>
+              退出登录
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 离线提示细条（v1.2）：只有请求失败/超时且有本地缓存时出现，恢复后自动消失 -->
+  <div id="offline-bar" class="offline-bar" role="status" aria-live="polite" hidden>
+    <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 3l18 18" />
+      <path d="M8.5 8.6A9.6 9.6 0 0 0 4 12" />
+      <path d="M12 18.5h.01" />
+      <path d="M15.5 15.6a5.4 5.4 0 0 1 2.5 1.2" />
+      <path d="M6.5 6.6A14 14 0 0 1 20 12" />
+    </svg>
+    离线：正在显示本地缓存
+  </div>
+
+  <!-- ============ 主体 ============ -->
+  <div class="layout">
+    <aside class="sidebar" aria-label="书签筛选">
+      <nav class="side-nav" id="side-nav" aria-label="范围">
+        <button class="side-item" type="button" data-filter="all">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+          <span>全部书签</span>
+          <span class="count" data-count="all">0</span>
+        </button>
+        <button class="side-item" type="button" data-filter="fav">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9z" />
+          </svg>
+          <span>收藏</span>
+          <span class="count" data-count="fav">0</span>
+        </button>
+      </nav>
+
+      <div class="side-block" id="group-block">
+        <div class="side-heading">
+          <span>分组</span>
+          <span class="count" id="group-total">0</span>
+          <button class="side-collapse" id="group-collapse" type="button" data-act="toggle-groups"
+                  aria-expanded="true" aria-controls="group-list" aria-label="折叠分组" title="折叠分组">
+            <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9.5 6 6 6-6" />
+            </svg>
+          </button>
+        </div>
+        <div class="tag-list group-list" id="group-list" role="list"></div>
+        <p class="side-empty" id="group-empty" hidden>给书签分个组，这里就会出现分类目录。</p>
+      </div>
+
+      <div class="side-block">
+        <div class="side-heading">
+          <span>标签</span>
+          <span class="count" id="tag-total">0</span>
+        </div>
+        <div class="tag-list" id="tag-list"></div>
+        <p class="side-empty" id="tag-empty" hidden>给书签加上标签，这里就会变成你的分类目录。</p>
+      </div>
+
+      <div class="side-foot">
+        <div class="side-foot-row">
+          <button id="import-btn" class="btn btn-ghost btn-sm" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V4M7.5 8.5 12 4l4.5 4.5" />
+              <path d="M5 20h14" />
+            </svg>
+            导入
+          </button>
+          <button id="export-btn" class="btn btn-ghost btn-sm" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 4v12M7.5 11.5 12 16l4.5-4.5" />
+              <path d="M5 20h14" />
+            </svg>
+            导出
+          </button>
+        </div>
+        <div class="stats-line" id="stats-line" aria-live="polite"></div>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="results-bar">
+        <span class="results-count" id="results-count" aria-live="polite"></span>
+        <span id="filter-pill-slot"></span>
+        <button id="batch-toggle" class="btn btn-ghost btn-sm batch-toggle-btn" type="button"
+                aria-pressed="false" title="多选书签进行批量操作">批量管理</button>
+        <span class="results-hint" aria-hidden="true">
+          <kbd>↑</kbd><kbd>↓</kbd> 选择 <span>·</span> <kbd>↵</kbd> 打开
+        </span>
+      </div>
+
+      <div id="batch-bar" class="batch-bar" role="toolbar" aria-label="批量操作" hidden>
+        <span class="batch-count" id="batch-count">已选 0 项</span>
+        <button class="btn btn-ghost btn-sm" type="button" id="batch-select-all">全选当前</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="batch-move" disabled>移到分组</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="batch-tag" disabled>加标签</button>
+        <button class="btn btn-danger btn-sm" type="button" id="batch-delete" disabled>删除</button>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost btn-sm" type="button" id="batch-cancel">完成</button>
+      </div>
+
+      <section id="grid-slot" aria-label="书签列表">
+        <div class="skeleton-grid" id="skeleton" aria-hidden="true">
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-host" id="toast-host" role="status" aria-live="polite" aria-atomic="false"></div>
+  <!-- 拖拽/键盘移动的位置播报（§28.5） -->
+  <div id="a11y-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -529,20 +529,19 @@ function buildEditor() {
     browserIconBtn.disabled = true;
     if (label) label.textContent = '抓取中…';
     try {
-      // 1) 优先走油猴助手（支持所有内网 HTTP/HTTPS 服务）
-      if (document.documentElement.dataset.bmLanHelper === '1') {
+      // 1) 优先走脚本猫 / 油猴助手（支持所有内网 HTTP/HTTPS 服务）
+      let helperErrMsg = '';
+      const hasHelper = document.documentElement.dataset.bmLanHelper === '1';
+      if (hasHelper) {
         try {
           const dataUrl = await fetchViaLanHelper(res.url);
           iconDraft.action = 'upload';
           iconDraft.dataUrl = dataUrl;
           updatePreview();
-          toast('已通过油猴助手抓取内网图标，点击保存生效', 'success', 2400);
+          toast('已通过脚本助手抓取图标，点击保存生效', 'success', 2400);
           return;
         } catch (helperErr) {
-          if (!publicFallback) {
-            toast((helperErr && helperErr.message) || '油猴助手未能抓取到图标，可手动上传', 'error', 3600);
-            return;
-          }
+          helperErrMsg = (helperErr && helperErr.message) || '脚本助手未能抓取到图标';
         }
       }
 
@@ -558,8 +557,25 @@ function buildEditor() {
             }
           }
         } catch {
-          /* 继续尝试浏览器直连 */
+          /* 继续尝试 */
         }
+        if (hasHelper && publicFallback !== res.url) {
+          try {
+            const dataUrl = await fetchViaLanHelper(publicFallback);
+            iconDraft.action = 'upload';
+            iconDraft.dataUrl = dataUrl;
+            updatePreview();
+            toast('已通过脚本助手从公网地址抓取图标，点击保存生效', 'success', 2400);
+            return;
+          } catch {
+            /* 继续 */
+          }
+        }
+      }
+
+      if (hasHelper) {
+        toast(`${helperErrMsg}，请点「上传图标」或 Ctrl+V 粘贴图片`, 'error', 4000);
+        return;
       }
 
       // 3) 兜底：尝试浏览器 CORS 直连

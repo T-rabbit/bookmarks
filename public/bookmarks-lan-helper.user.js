@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         我的书签 - 内网图标抓取助手
 // @namespace    https://nav.391520.xyz/
-// @version      1.0.1
+// @version      1.0.2
 // @description  兼容脚本猫（ScriptCat）/ Tampermonkey / Violentmonkey：通过 GM_xmlhttpRequest 绕过 CORS 与 HTTPS→HTTP 混合内容限制，一键抓取内网书签图标。
 // @author       T-rabbit
 // @match        https://nav.391520.xyz/*
@@ -134,11 +134,14 @@
   }
 
   function sendResult(payload) {
-    // 经由共享 document + JSON 字符串传递，确保脚本猫（ScriptCat）沙箱隔离下 detail 不丢失
-    document.dispatchEvent(new CustomEvent('bm:fetch-lan-icon-result', { detail: JSON.stringify(payload) }));
+    const serialized = JSON.stringify(payload);
+    // 同时向 document 和 window 派发，兼容新版与旧缓存前端以及脚本猫/油猴沙箱
+    document.dispatchEvent(new CustomEvent('bm:fetch-lan-icon-result', { detail: serialized }));
+    window.dispatchEvent(new CustomEvent('bm:fetch-lan-icon-result', { detail: payload }));
   }
 
-  document.addEventListener('bm:fetch-lan-icon', async (event) => {
+  const handledIds = new Set();
+  async function handleFetchEvent(event) {
     let detail = event && event.detail;
     if (typeof detail === 'string') {
       try {
@@ -148,12 +151,17 @@
       }
     }
     const { id, url } = detail || {};
-    if (!id || !url) return;
+    if (!id || !url || handledIds.has(id)) return;
+    handledIds.add(id);
+    if (handledIds.size > 100) handledIds.clear();
     try {
       const dataUrl = await grabIconForUrl(url);
       sendResult({ id, ok: true, dataUrl });
     } catch (err) {
       sendResult({ id, ok: false, error: (err && err.message) || '抓取失败' });
     }
-  });
+  }
+
+  document.addEventListener('bm:fetch-lan-icon', handleFetchEvent);
+  window.addEventListener('bm:fetch-lan-icon', handleFetchEvent);
 })();

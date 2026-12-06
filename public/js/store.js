@@ -5,7 +5,8 @@
  */
 
 import { api, apiMeta } from './api.js';
-import { hostOf, prettyHost, resolveDualUrls } from './dom.js';
+import { hostOf, isLanUrl, prettyHost, resolveDualUrls } from './dom.js';
+import { pinyinIndexOf } from './pinyin.js';
 
 const CACHE_KEY = 'bm.state.v1';
 const NET_MODE_KEY = 'bm.net-mode';
@@ -118,6 +119,13 @@ export function ungroupedCount(list = state.items) {
 }
 
 function haystackOf(item) {
+  const textParts = [
+    item.title,
+    item.description,
+    item.tags.join(' '),
+    item.group,
+  ];
+  const pinyinParts = textParts.map((s) => pinyinIndexOf(s)).filter(Boolean);
   return [
     item.title,
     item.url,
@@ -128,6 +136,7 @@ function haystackOf(item) {
     item.description,
     item.tags.join(' '),
     item.group,
+    ...pinyinParts,
   ]
     .join('\n')
     .toLowerCase();
@@ -439,10 +448,39 @@ export function visibleItems() {
   if (f.ungrouped) list = list.filter((item) => !item.group);
 
   if (tokens.length) {
-    list = list.filter((item) => tokens.every((t) => item._hay.includes(t)));
+    list = list.filter((item) => tokens.every((t) => matchesToken(item, t)));
   }
 
   return sortItems(list);
+}
+
+/**
+ * 关键字 + 拼音匹配：
+ * - 支持前缀关键字：#标签 / tag:词 / g:分组 / group:分组 / is:fav / is:lan / is:dual
+ * - 普通词匹配标题、网址、备用网址、描述、标签、分组及其中文全拼与首字母
+ */
+function matchesToken(item, token) {
+  if (token === 'is:fav' || token === 'fav:') return Boolean(item.isFavorite);
+  if (token === 'is:lan' || token === 'lan:') {
+    return isLanUrl(item.url) || (Boolean(item.altUrl) && isLanUrl(item.altUrl));
+  }
+  if (token === 'is:dual' || token === 'dual:') return Boolean(item.altUrl);
+
+  if ((token.startsWith('#') && token.length > 1) || token.startsWith('tag:')) {
+    const kw = token.startsWith('#') ? token.slice(1) : token.slice(4);
+    if (!kw) return true;
+    return item.tags.some((tag) => {
+      const low = tag.toLowerCase();
+      return low.includes(kw) || pinyinIndexOf(tag).includes(kw);
+    });
+  }
+  if (token.startsWith('g:') || token.startsWith('group:')) {
+    const kw = token.startsWith('g:') ? token.slice(2) : token.slice(6);
+    if (!kw) return true;
+    const g = String(item.group || '');
+    return g.toLowerCase().includes(kw) || pinyinIndexOf(g).includes(kw);
+  }
+  return item._hay.includes(token);
 }
 
 /**

@@ -341,3 +341,18 @@ test('85 v1.7 双地址（内网/公网 altUrl）：创建、更新、清空与�
     assert.equal(clr.json.item.altUrl, '');
   });
 });
+
+test('86 v1.8 拼音检索：全拼与首字母缩写（含中英混排）', async () => {
+  const { pinyinIndexOf } = await import('../public/js/pinyin.js');
+  const fhq = pinyinIndexOf('防火墙访问');
+  assert.ok(fhq.includes('fanghuoqiangfangwen'));
+  assert.ok(fhq.includes('fhqfw'));
+
+  const agy = pinyinIndexOf('agy反重力');
+  assert.ok(agy.includes('agyfanzhongli'));
+  assert.ok(agy.includes('agyfzl'));
+
+  const kzt = pinyinIndexOf('ourshell控制台');
+  assert.ok(kzt.includes('ourshellkongzhitai'));
+  assert.ok(kzt.includes('ourshellkzt'));
+});

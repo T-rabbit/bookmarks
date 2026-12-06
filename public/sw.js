@@ -30,6 +30,7 @@ const SHELL = [
   '/favicon.svg',
   '/manifest.webmanifest',
   '/js/api.js',
+  '/js/pinyin.js',
   '/js/store.js',
   '/js/dom.js',
   '/js/icons.js',

@@ -219,9 +219,9 @@ function buildEditor() {
       href: '/bookmarks-lan-helper.user.js',
       target: '_blank',
       rel: 'noopener',
-      title: '安装油猴脚本（Tampermonkey）后即可绕过浏览器 CORS/混合内容限制，一键抓取内网图标',
+      title: '安装脚本猫 / 油猴助手后即可绕过浏览器 CORS/混合内容限制，一键抓取内网图标',
     },
-    '安装油猴助手',
+    '安装脚本助手',
   );
   const iconTools = el('div', { class: 'icon-tools' }, iconFileInput, uploadIconBtn, browserIconBtn, clearIconBtn, helperLink);
 
@@ -472,7 +472,7 @@ function buildEditor() {
     }
   });
 
-  /** 通过油猴助手（GM_xmlhttpRequest）绕过浏览器 CORS/混合内容抓取内网图标 */
+  /** 通过脚本猫 / 油猴助手（GM_xmlhttpRequest）绕过浏览器 CORS/混合内容抓取内网图标 */
   function fetchViaLanHelper(targetUrl) {
     return new Promise((resolve, reject) => {
       const id = `bm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -480,23 +480,31 @@ function buildEditor() {
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        window.removeEventListener('bm:fetch-lan-icon-result', onResult);
-        reject(new Error('油猴助手抓取超时'));
+        document.removeEventListener('bm:fetch-lan-icon-result', onResult);
+        reject(new Error('脚本助手抓取超时'));
       }, 9000);
       const onResult = (ev) => {
-        const d = (ev && ev.detail) || {};
+        let d = ev && ev.detail;
+        if (typeof d === 'string') {
+          try {
+            d = JSON.parse(d);
+          } catch {
+            return;
+          }
+        }
+        d = d || {};
         if (d.id !== id || settled) return;
         settled = true;
         clearTimeout(timer);
-        window.removeEventListener('bm:fetch-lan-icon-result', onResult);
+        document.removeEventListener('bm:fetch-lan-icon-result', onResult);
         if (d.ok && typeof d.dataUrl === 'string' && d.dataUrl.startsWith('data:image/')) {
           resolve(d.dataUrl);
         } else {
-          reject(new Error(d.error || '油猴助手未找到可用图标'));
+          reject(new Error(d.error || '脚本助手未找到可用图标'));
         }
       };
-      window.addEventListener('bm:fetch-lan-icon-result', onResult);
-      window.dispatchEvent(new CustomEvent('bm:fetch-lan-icon', { detail: { id, url: targetUrl } }));
+      document.addEventListener('bm:fetch-lan-icon-result', onResult);
+      document.dispatchEvent(new CustomEvent('bm:fetch-lan-icon', { detail: JSON.stringify({ id, url: targetUrl }) }));
     });
   }
 

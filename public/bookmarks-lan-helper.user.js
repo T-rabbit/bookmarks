@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         我的书签 - 内网图标抓取助手
 // @namespace    https://nav.391520.xyz/
-// @version      1.0.0
-// @description  使用 GM_xmlhttpRequest 绕过 CORS 与 HTTPS→HTTP 混合内容限制，为内网书签（如 192.168.x.x）一键抓取 favicon 并上传到书签站。
+// @version      1.0.1
+// @description  兼容脚本猫（ScriptCat）/ Tampermonkey / Violentmonkey：通过 GM_xmlhttpRequest 绕过 CORS 与 HTTPS→HTTP 混合内容限制，一键抓取内网书签图标。
 // @author       T-rabbit
 // @match        https://nav.391520.xyz/*
 // @match        http://127.0.0.1:8090/*
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
 
-  // 标记助手已安装，网页端据此自动启用油猴桥接并隐藏安装提示
+  // 标记助手已安装（写到共享 DOM 的 dataset，脚本猫/油猴沙箱均可穿透）
   document.documentElement.dataset.bmLanHelper = '1';
 
   function gmGet(url, responseType = 'arraybuffer', timeout = 5000) {
@@ -71,7 +71,8 @@
 
   async function tryFetchImage(url) {
     const res = await gmGet(url, 'arraybuffer', 4500);
-    const buf = res.response;
+    let buf = res.response;
+    if (buf instanceof Blob) buf = await buf.arrayBuffer();
     if (!(buf instanceof ArrayBuffer) || buf.byteLength === 0 || buf.byteLength > 512 * 1024) {
       throw new Error('invalid_size');
     }
@@ -132,19 +133,27 @@
     throw new Error('未在目标页面找到可用的图标');
   }
 
-  window.addEventListener('bm:fetch-lan-icon', async (event) => {
-    const detail = (event && event.detail) || {};
-    const { id, url } = detail;
+  function sendResult(payload) {
+    // 经由共享 document + JSON 字符串传递，确保脚本猫（ScriptCat）沙箱隔离下 detail 不丢失
+    document.dispatchEvent(new CustomEvent('bm:fetch-lan-icon-result', { detail: JSON.stringify(payload) }));
+  }
+
+  document.addEventListener('bm:fetch-lan-icon', async (event) => {
+    let detail = event && event.detail;
+    if (typeof detail === 'string') {
+      try {
+        detail = JSON.parse(detail);
+      } catch {
+        return;
+      }
+    }
+    const { id, url } = detail || {};
     if (!id || !url) return;
     try {
       const dataUrl = await grabIconForUrl(url);
-      window.dispatchEvent(new CustomEvent('bm:fetch-lan-icon-result', { detail: { id, ok: true, dataUrl } }));
+      sendResult({ id, ok: true, dataUrl });
     } catch (err) {
-      window.dispatchEvent(
-        new CustomEvent('bm:fetch-lan-icon-result', {
-          detail: { id, ok: false, error: (err && err.message) || '抓取失败' },
-        }),
-      );
+      sendResult({ id, ok: false, error: (err && err.message) || '抓取失败' });
     }
   });
 })();

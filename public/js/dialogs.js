@@ -3,8 +3,8 @@
  * 全部用 createElement + textContent 构建，用户输入不进 innerHTML。
  */
 
-import { api, errorMessage } from './api.js';
-import { el, clear, normalizeUrlInput, hueOf, hostOf, letterOf, faviconFor, debounce, focusInput } from './dom.js';
+import { api, errorMessage, faviconUrl } from './api.js';
+import { el, clear, normalizeUrlInput, hueOf, hostOf, isLanUrl, letterOf, faviconFor, debounce, focusInput } from './dom.js';
 import { icon } from './icons.js';
 import { toast } from './toast.js';
 import * as store from './store.js';
@@ -211,7 +211,19 @@ function buildEditor() {
     },
     '恢复默认',
   );
-  const iconTools = el('div', { class: 'icon-tools' }, iconFileInput, uploadIconBtn, browserIconBtn, clearIconBtn);
+  const helperLink = el(
+    'a',
+    {
+      class: 'icon-helper-link',
+      id: 'lan-helper-link',
+      href: '/bookmarks-lan-helper.user.js',
+      target: '_blank',
+      rel: 'noopener',
+      title: '安装油猴脚本（Tampermonkey）后即可绕过浏览器 CORS/混合内容限制，一键抓取内网图标',
+    },
+    '安装油猴助手',
+  );
+  const iconTools = el('div', { class: 'icon-tools' }, iconFileInput, uploadIconBtn, browserIconBtn, clearIconBtn, helperLink);
 
   const altUrlInput = el('input', {
     class: 'input',
@@ -338,12 +350,16 @@ function buildEditor() {
   const syncIconButtons = () => {
     const hasCustom = Boolean(currentPreviewCustomIcon());
     clearIconBtn.hidden = !hasCustom;
+    helperLink.hidden = document.documentElement.dataset.bmLanHelper === '1';
   };
 
   const updatePreview = () => {
     clear(preview);
     syncIconButtons();
     const raw = urlInput.value.trim();
+    const rawAlt = altUrlInput.value.trim();
+    const altRes = rawAlt ? normalizeUrlInput(rawAlt) : { ok: false };
+    const altUrl = altRes.ok ? altRes.url : '';
     const customIcon = currentPreviewCustomIcon();
     if (!raw) {
       if (customIcon) {
@@ -362,7 +378,7 @@ function buildEditor() {
       return;
     }
     preview.append(
-      faviconFor({ url: res.url, title: titleInput.value || hostOf(res.url), customIcon }),
+      faviconFor({ url: res.url, altUrl, title: titleInput.value || hostOf(res.url), customIcon }),
       el('span', { class: 'host', text: customIcon ? `${hostOf(res.url)} · 自定义图标` : hostOf(res.url) }),
     );
   };
@@ -456,7 +472,38 @@ function buildEditor() {
     }
   });
 
-  // 尝试从访问者浏览器直接抓取目标站点 favicon（适合本地局域网可直连但公网服务器无法访问的场景）
+  /** 通过油猴助手（GM_xmlhttpRequest）绕过浏览器 CORS/混合内容抓取内网图标 */
+  function fetchViaLanHelper(targetUrl) {
+    return new Promise((resolve, reject) => {
+      const id = `bm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('bm:fetch-lan-icon-result', onResult);
+        reject(new Error('油猴助手抓取超时'));
+      }, 9000);
+      const onResult = (ev) => {
+        const d = (ev && ev.detail) || {};
+        if (d.id !== id || settled) return;
+        settled = true;
+        clearTimeout(timer);
+        window.removeEventListener('bm:fetch-lan-icon-result', onResult);
+        if (d.ok && typeof d.dataUrl === 'string' && d.dataUrl.startsWith('data:image/')) {
+          resolve(d.dataUrl);
+        } else {
+          reject(new Error(d.error || '油猴助手未找到可用图标'));
+        }
+      };
+      window.addEventListener('bm:fetch-lan-icon-result', onResult);
+      window.dispatchEvent(new CustomEvent('bm:fetch-lan-icon', { detail: { id, url: targetUrl } }));
+    });
+  }
+
+  // 尝试从访问者浏览器抓取目标站点 favicon：
+  // 1) 若已安装油猴助手 → 走 GM_xmlhttpRequest（无视 CORS/混合内容，支持解析页面 <link rel="icon">）
+  // 2) 若填写了公网备用地址 → 走后端 /api/favicon 直接抓取公网图标
+  // 3) 兜底尝试浏览器直连 CORS fetch
   browserIconBtn.addEventListener('click', async () => {
     const res = normalizeUrlInput(urlInput.value);
     if (!res.ok) {
@@ -465,16 +512,55 @@ function buildEditor() {
       urlInput.focus();
       return;
     }
-    let origin;
-    try {
-      origin = new URL(res.url).origin;
-    } catch {
-      return;
-    }
+    const rawAlt = altUrlInput.value.trim();
+    const altRes = rawAlt ? normalizeUrlInput(rawAlt) : { ok: false };
+    const publicFallback =
+      !isLanUrl(res.url) ? res.url : (altRes.ok && !isLanUrl(altRes.url) ? altRes.url : '');
+
     const label = browserIconBtn.querySelector('.browser-icon-label');
     browserIconBtn.disabled = true;
     if (label) label.textContent = '抓取中…';
     try {
+      // 1) 优先走油猴助手（支持所有内网 HTTP/HTTPS 服务）
+      if (document.documentElement.dataset.bmLanHelper === '1') {
+        try {
+          const dataUrl = await fetchViaLanHelper(res.url);
+          iconDraft.action = 'upload';
+          iconDraft.dataUrl = dataUrl;
+          updatePreview();
+          toast('已通过油猴助手抓取内网图标，点击保存生效', 'success', 2400);
+          return;
+        } catch (helperErr) {
+          if (!publicFallback) {
+            toast((helperErr && helperErr.message) || '油猴助手未能抓取到图标，可手动上传', 'error', 3600);
+            return;
+          }
+        }
+      }
+
+      // 2) 若有公网地址，直接通过服务端 /api/favicon 抓取（无 CORS 限制）
+      if (publicFallback) {
+        try {
+          const resp = await fetch(faviconUrl(publicFallback), { credentials: 'same-origin' });
+          if (resp.ok) {
+            const blob = await resp.blob();
+            if (blob && blob.size > 0) {
+              await applyIconBlob(blob, '已通过公网地址抓取图标，点击保存生效');
+              return;
+            }
+          }
+        } catch {
+          /* 继续尝试浏览器直连 */
+        }
+      }
+
+      // 3) 兜底：尝试浏览器 CORS 直连
+      let origin;
+      try {
+        origin = new URL(res.url).origin;
+      } catch {
+        return;
+      }
       const candidates = [`${origin}/favicon.ico`, `${origin}/favicon.png`, `${origin}/favicon.svg`];
       let grabbed = null;
       for (const candidate of candidates) {
@@ -498,7 +584,7 @@ function buildEditor() {
       if (grabbed) {
         await applyIconBlob(grabbed, '已从浏览器抓取图标，点击保存生效');
       } else {
-        toast('浏览器安全策略拦截了内网/跨域抓取，请点「上传图标」或直接 Ctrl+V 粘贴图片', 'info', 4200);
+        toast('浏览器拦截了内网抓取：请点「安装油猴助手」一键抓取，或点「上传图标」/ Ctrl+V 粘贴', 'info', 4500);
       }
     } finally {
       browserIconBtn.disabled = false;
@@ -517,6 +603,7 @@ function buildEditor() {
     }
   });
   titleInput.addEventListener('input', previewLater);
+  altUrlInput.addEventListener('input', previewLater);
 
   /* ---- 自动抓取网页标题与描述（v1.5） ---- */
   let metaReqSeq = 0;
@@ -1181,7 +1268,7 @@ function buildChangePassword() {
       confirmInput.value = '';
       lockScroll();
       dialog.showModal();
-      focusOnDesktop(curInput);
+      focusInput(curInput);
     },
   };
 }
@@ -1269,7 +1356,7 @@ function buildBatchGroup() {
       for (const g of store.state.groups) options.append(el('option', { value: g.name }));
       lockScroll();
       dialog.showModal();
-      focusOnDesktop(input);
+      focusInput(input);
       return new Promise((resolve) => {
         resolver = resolve;
       });
@@ -1352,7 +1439,7 @@ function buildBatchTags() {
       tagInput.setTags([]);
       lockScroll();
       dialog.showModal();
-      focusOnDesktop(tagInput.input);
+      focusInput(tagInput.input);
       return new Promise((resolve) => {
         resolver = resolve;
       });

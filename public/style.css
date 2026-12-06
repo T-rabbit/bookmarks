@@ -2874,3 +2874,16 @@ body.is-dragging * {
     gap: 6px;
   }
 }
+.icon-helper-link {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.icon-helper-link:hover {
+  color: var(--accent);
+}
+.icon-helper-link[hidden] {
+  display: none;
+}

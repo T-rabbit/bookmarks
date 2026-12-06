@@ -196,12 +196,15 @@ const FAILED_HOSTS = new Set();
  * @param {{url:string, title?:string}} item
  */
 export function faviconFor(item) {
-  const host = hostOf(item.url);
-  const letter = letterOf(item.title || host, '·');
+  const dual = resolveDualUrls(item);
+  // 双地址且未设自定义图标时，优先用公网地址抓取 favicon（避免内网地址被服务端 SSRF 拦截）
+  const iconSourceUrl = dual.isLanPublicPair && dual.publicUrl ? dual.publicUrl : item.url;
+  const host = hostOf(iconSourceUrl);
+  const letter = letterOf(item.title || hostOf(item.url) || host, '·');
   const wrap = el('span', {
     class: 'favicon',
     'aria-hidden': 'true',
-    style: { '--h': String(hueOf(host)) },
+    style: { '--h': String(hueOf(hostOf(item.url) || host)) },
   });
   wrap.append(el('span', { class: 'favicon-letter', text: letter }));
 
@@ -210,7 +213,7 @@ export function faviconFor(item) {
   if (!useCustom && (!host || FAILED_HOSTS.has(host))) return wrap;
 
   const img = el('img', {
-    src: useCustom ? custom : faviconUrl(item.url),
+    src: useCustom ? custom : faviconUrl(iconSourceUrl),
     alt: '',
     loading: 'lazy',
     decoding: 'async',

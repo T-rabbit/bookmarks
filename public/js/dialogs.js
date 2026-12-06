@@ -172,6 +172,47 @@ function buildEditor() {
   const urlRow = el('div', { class: 'url-row' }, urlInput, fetchMetaBtn);
   const preview = el('div', { class: 'url-preview' });
 
+  /* ---- v1.6 自定义图标工具栏（藏在编辑/添加书签弹窗里） ---- */
+  const iconFileInput = el('input', {
+    type: 'file',
+    accept: 'image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,image/svg+xml,.ico,.png,.jpg,.jpeg,.webp,.svg,.gif',
+    hidden: '',
+  });
+  const uploadIconBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-ghost btn-sm icon-tool-btn',
+      id: 'upload-icon-btn',
+      title: '上传本地图片作为此书签的图标（也可直接 Ctrl+V 粘贴图片）',
+    },
+    icon('upload', { size: 13 }),
+    '上传图标',
+  );
+  const browserIconBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-ghost btn-sm icon-tool-btn',
+      id: 'browser-icon-btn',
+      title: '尝试直接从当前浏览器抓取目标站点的 favicon 并上传',
+    },
+    icon('globe', { size: 13 }),
+    el('span', { class: 'browser-icon-label', text: '浏览器抓取' }),
+  );
+  const clearIconBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-ghost btn-sm icon-tool-btn is-muted',
+      id: 'clear-icon-btn',
+      title: '清除自定义图标，恢复默认',
+      hidden: '',
+    },
+    '恢复默认',
+  );
+  const iconTools = el('div', { class: 'icon-tools' }, iconFileInput, uploadIconBtn, browserIconBtn, clearIconBtn);
+
   const titleInput = el('input', {
     class: 'input',
     id: 'field-title',
@@ -211,6 +252,7 @@ function buildEditor() {
     el('label', { class: 'field-label', for: 'field-url' }, '网址'),
     urlRow,
     preview,
+    iconTools,
   );
   const titleField = el(
     'div',
@@ -262,11 +304,33 @@ function buildEditor() {
   dialog.append(form);
 
   /* ---- 网址预览：只在域名变化时更新，避免每次按键都打 favicon ---- */
+  const iconDraft = { action: 'keep', dataUrl: '' }; // keep | upload | delete
+
+  const currentPreviewCustomIcon = () => {
+    if (iconDraft.action === 'upload') return iconDraft.dataUrl;
+    if (iconDraft.action === 'delete') return '';
+    return ctx.mode === 'edit' && ctx.item && ctx.item.customIcon ? ctx.item.customIcon : '';
+  };
+
+  const syncIconButtons = () => {
+    const hasCustom = Boolean(currentPreviewCustomIcon());
+    clearIconBtn.hidden = !hasCustom;
+  };
+
   const updatePreview = () => {
     clear(preview);
+    syncIconButtons();
     const raw = urlInput.value.trim();
+    const customIcon = currentPreviewCustomIcon();
     if (!raw) {
-      preview.append(el('span', { text: '粘贴网址后这里会显示网站图标' }));
+      if (customIcon) {
+        preview.append(
+          faviconFor({ url: 'https://local.invalid', title: titleInput.value || '图标', customIcon }),
+          el('span', { class: 'host', text: '已选择自定义图标' }),
+        );
+      } else {
+        preview.append(el('span', { text: '粘贴网址后这里会显示网站图标' }));
+      }
       return;
     }
     const res = normalizeUrlInput(raw);
@@ -275,10 +339,149 @@ function buildEditor() {
       return;
     }
     preview.append(
-      faviconFor({ url: res.url, title: titleInput.value || hostOf(res.url) }),
-      el('span', { class: 'host', text: hostOf(res.url) }),
+      faviconFor({ url: res.url, title: titleInput.value || hostOf(res.url), customIcon }),
+      el('span', { class: 'host', text: customIcon ? `${hostOf(res.url)} · 自定义图标` : hostOf(res.url) }),
     );
   };
+
+  /** 把 File/Blob 转为合适的 DataURL（大图自动等比压到 128×128 PNG，SVG/ICO 原样保留） */
+  function readBlobAsDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function prepareIconDataUrl(blob) {
+    if (!blob || !blob.size) throw new Error('图片文件为空');
+    const type = String(blob.type || '').toLowerCase();
+    const isSvgOrIco = type === 'image/svg+xml' || type === 'image/x-icon' || type === 'image/vnd.microsoft.icon';
+    if (isSvgOrIco || (type.startsWith('image/') && blob.size <= 64 * 1024)) {
+      if (blob.size > 512 * 1024) throw new Error('图标不能超过 512KB');
+      return readBlobAsDataUrl(blob);
+    }
+    // 普通位图（PNG/JPG/WebP/GIF）：自动缩放到 128×128 以内，避免上传几 MB 截图
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const elImg = new Image();
+        elImg.onload = () => resolve(elImg);
+        elImg.onerror = () => reject(new Error('无法解析这张图片'));
+        elImg.src = objectUrl;
+      });
+      const maxDim = 128;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const w = Math.max(1, Math.round((img.naturalWidth || maxDim) * scale));
+      const h = Math.max(1, Math.round((img.naturalHeight || maxDim) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const c2d = canvas.getContext('2d');
+      c2d.drawImage(img, 0, 0, w, h);
+      return canvas.toDataURL('image/png');
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  async function applyIconBlob(blob, sourceLabel = '图标已就绪，点击保存生效') {
+    try {
+      const dataUrl = await prepareIconDataUrl(blob);
+      if (!dataUrl.startsWith('data:image/')) {
+        toast('请选择有效的图片文件', 'error');
+        return;
+      }
+      iconDraft.action = 'upload';
+      iconDraft.dataUrl = dataUrl;
+      updatePreview();
+      toast(sourceLabel, 'success', 2200);
+    } catch (err) {
+      toast((err && err.message) || '图标处理失败', 'error');
+    }
+  }
+
+  uploadIconBtn.addEventListener('click', () => {
+    iconFileInput.value = '';
+    iconFileInput.click();
+  });
+  iconFileInput.addEventListener('change', () => {
+    const file = iconFileInput.files && iconFileInput.files[0];
+    if (file) applyIconBlob(file);
+  });
+  clearIconBtn.addEventListener('click', () => {
+    iconDraft.action = 'delete';
+    iconDraft.dataUrl = '';
+    updatePreview();
+    toast('已恢复默认图标，点击保存生效', 'info', 2000);
+  });
+
+  // 支持在编辑弹窗内直接 Ctrl+V 粘贴剪贴板图片
+  dialog.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (const entry of items) {
+      if (entry.kind === 'file' && entry.type.startsWith('image/')) {
+        const file = entry.getAsFile();
+        if (file) {
+          e.preventDefault();
+          applyIconBlob(file, '已从剪贴板粘贴图标，点击保存生效');
+          return;
+        }
+      }
+    }
+  });
+
+  // 尝试从访问者浏览器直接抓取目标站点 favicon（适合本地局域网可直连但公网服务器无法访问的场景）
+  browserIconBtn.addEventListener('click', async () => {
+    const res = normalizeUrlInput(urlInput.value);
+    if (!res.ok) {
+      formError.textContent = res.error;
+      urlInput.classList.add('is-invalid');
+      urlInput.focus();
+      return;
+    }
+    let origin;
+    try {
+      origin = new URL(res.url).origin;
+    } catch {
+      return;
+    }
+    const label = browserIconBtn.querySelector('.browser-icon-label');
+    browserIconBtn.disabled = true;
+    if (label) label.textContent = '抓取中…';
+    try {
+      const candidates = [`${origin}/favicon.ico`, `${origin}/favicon.png`, `${origin}/favicon.svg`];
+      let grabbed = null;
+      for (const candidate of candidates) {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3000);
+          const resp = await fetch(candidate, { mode: 'cors', credentials: 'omit', signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!resp.ok) continue;
+          const blob = await resp.blob();
+          if (blob && blob.size > 0 && (blob.type.startsWith('image/') || candidate.endsWith('.ico'))) {
+            grabbed = blob.type.startsWith('image/')
+              ? blob
+              : new Blob([blob], { type: 'image/x-icon' });
+            break;
+          }
+        } catch {
+          /* 尝试下一个候选 */
+        }
+      }
+      if (grabbed) {
+        await applyIconBlob(grabbed, '已从浏览器抓取图标，点击保存生效');
+      } else {
+        toast('浏览器安全策略拦截了内网/跨域抓取，请点「上传图标」或直接 Ctrl+V 粘贴图片', 'info', 4200);
+      }
+    } finally {
+      browserIconBtn.disabled = false;
+      if (label) label.textContent = '浏览器抓取';
+    }
+  });
   const previewLater = debounce(updatePreview, 260);
   let lastHost = '';
   urlInput.addEventListener('input', () => {
@@ -359,6 +562,8 @@ function buildEditor() {
     urlInput.classList.remove('is-invalid');
     titleInput.classList.remove('is-invalid');
     groupInput.classList.remove('is-invalid');
+    iconDraft.action = 'keep';
+    iconDraft.dataUrl = '';
     refreshGroupOptions();
     if (ctx.mode === 'edit' && ctx.item) {
       titleHeading.textContent = '编辑书签';
@@ -433,9 +638,17 @@ function buildEditor() {
     setBusy(true);
     try {
       const res = ctx.mode === 'edit' ? await api.update(ctx.item.id, payload) : await api.create(payload);
-      if (res && res.item) store.upsertItem(res.item);
+      let savedItem = res && res.item;
+      if (savedItem && iconDraft.action === 'upload' && iconDraft.dataUrl) {
+        const iconRes = await api.uploadIcon(savedItem.id, iconDraft.dataUrl);
+        if (iconRes && iconRes.item) savedItem = iconRes.item;
+      } else if (savedItem && iconDraft.action === 'delete' && ctx.mode === 'edit') {
+        const iconRes = await api.deleteIcon(savedItem.id);
+        if (iconRes && iconRes.item) savedItem = iconRes.item;
+      }
+      if (savedItem) store.upsertItem(savedItem);
       toast(ctx.mode === 'edit' ? '已保存修改' : '书签已添加', 'success');
-      if (typeof ctx.onSaved === 'function') ctx.onSaved(res && res.item);
+      if (typeof ctx.onSaved === 'function') ctx.onSaved(savedItem);
       closeDialog(dialog);
     } catch (err) {
       if (err && err.status === 409) {

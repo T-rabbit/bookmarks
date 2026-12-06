@@ -79,8 +79,10 @@ function parseTagsJson(raw) {
 
 /** 数据库行 → API Bookmark（camelCase，绝不包含 user_id） */
 export function serializeBookmark(row) {
+  const id = Number(row.id);
+  const iconHash = typeof row.icon_hash === 'string' ? row.icon_hash : '';
   return {
-    id: Number(row.id),
+    id,
     url: row.url,
     title: row.title,
     description: row.description,
@@ -92,6 +94,7 @@ export function serializeBookmark(row) {
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     lastClickedAt: row.last_clicked_at === null || row.last_clicked_at === undefined ? null : Number(row.last_clicked_at),
+    customIcon: iconHash ? `/api/bookmarks/${id}/icon?v=${iconHash}` : '',
   };
 }
 
@@ -119,6 +122,13 @@ function migrateBookmarksSchema(database) {
   if (!columns.has('sort_order')) {
     database.exec('ALTER TABLE bookmarks ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0');
     console.error('[bookmarks] 数据库迁移：bookmarks 表已新增 sort_order 列（旧数据全部为 0，前端按 createdAt DESC 兜底）');
+  }
+  if (!columns.has('icon_hash')) {
+    database.exec("ALTER TABLE bookmarks ADD COLUMN icon_hash TEXT NOT NULL DEFAULT ''");
+    console.error('[bookmarks] 数据库迁移：bookmarks 表已新增 icon_hash 列（支持自定义图标）');
+  }
+  if (!columns.has('icon_mime')) {
+    database.exec("ALTER TABLE bookmarks ADD COLUMN icon_mime TEXT NOT NULL DEFAULT ''");
   }
   database.exec('CREATE INDEX IF NOT EXISTS idx_bookmarks_group ON bookmarks(user_id, group_name)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_bookmarks_sort ON bookmarks(user_id, sort_order)');
@@ -185,9 +195,11 @@ export function createStore(dataDir) {
     setSortOrder: db.prepare('UPDATE bookmarks SET sort_order = ? WHERE id = ? AND user_id = ?'),
     setBookmarkGroup: db.prepare('UPDATE bookmarks SET group_name = ?, updated_at = ? WHERE id = ? AND user_id = ?'),
     setBookmarkTags: db.prepare('UPDATE bookmarks SET tags = ?, updated_at = ? WHERE id = ? AND user_id = ?'),
-    /** v1.2：rev 指纹只取这四列，必须按 user_id 过滤（隔离铁律） */
+    setBookmarkIcon: db.prepare('UPDATE bookmarks SET icon_hash = ?, icon_mime = ?, updated_at = ? WHERE id = ? AND user_id = ?'),
+    bookmarkIconMeta: db.prepare('SELECT icon_hash, icon_mime FROM bookmarks WHERE id = ? AND user_id = ?'),
+    /** v1.2：rev 指纹只取关键列，必须按 user_id 过滤（隔离铁律） */
     revRows: db.prepare(
-      'SELECT id, updated_at, is_favorite, click_count, group_name, sort_order FROM bookmarks WHERE user_id = ? ORDER BY id ASC',
+      'SELECT id, updated_at, is_favorite, click_count, group_name, sort_order, icon_hash FROM bookmarks WHERE user_id = ? ORDER BY id ASC',
     ),
     // ---- v1.1 邀请码 / 站长工具 ----
     insertInvite: db.prepare('INSERT INTO invites (code, created_at, created_by, note) VALUES (?, ?, ?, ?)'),
@@ -471,6 +483,21 @@ export function createStore(dataDir) {
     },
     deleteBookmark(userId, id) {
       return Number(stmt.deleteBookmark.run(id, userId).changes) > 0;
+    },
+    setBookmarkIcon(userId, id, { hash, mime }) {
+      const info = stmt.setBookmarkIcon.run(hash, mime, Date.now(), id, userId);
+      if (Number(info.changes) === 0) return null;
+      return getBookmark(userId, id);
+    },
+    clearBookmarkIcon(userId, id) {
+      const info = stmt.setBookmarkIcon.run('', '', Date.now(), id, userId);
+      if (Number(info.changes) === 0) return null;
+      return getBookmark(userId, id);
+    },
+    getBookmarkIconMeta(userId, id) {
+      const row = stmt.bookmarkIconMeta.get(id, userId);
+      if (!row || !row.icon_hash) return null;
+      return { hash: String(row.icon_hash), mime: String(row.icon_mime || 'image/png') };
     },
     visitBookmark(userId, id) {
       if (!getBookmark(userId, id)) return null;

@@ -145,17 +145,19 @@ export function faviconFor(item) {
   });
   wrap.append(el('span', { class: 'favicon-letter', text: letter }));
 
-  if (!host || FAILED_HOSTS.has(host)) return wrap;
+  const custom = typeof item.customIcon === 'string' ? item.customIcon.trim() : '';
+  const useCustom = custom && (custom.startsWith('/api/') || custom.startsWith('data:image/'));
+  if (!useCustom && (!host || FAILED_HOSTS.has(host))) return wrap;
 
   const img = el('img', {
-    src: faviconUrl(item.url),
+    src: useCustom ? custom : faviconUrl(item.url),
     alt: '',
     loading: 'lazy',
     decoding: 'async',
     referrerpolicy: 'no-referrer',
   });
   const fail = () => {
-    FAILED_HOSTS.add(host);
+    if (!useCustom) FAILED_HOSTS.add(host);
     if (img.parentNode) img.remove();
   };
   img.addEventListener('load', () => {

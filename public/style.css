@@ -2727,3 +2727,29 @@ body.is-dragging * {
     gap: 6px;
   }
 }
+
+
+/* =============================================================
+   v1.6：编辑弹窗内自定义图标上传 / 浏览器抓取工具栏
+   ============================================================= */
+.icon-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.icon-tool-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.icon-tool-btn:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.icon-tool-btn.is-muted {
+  color: var(--muted);
+}

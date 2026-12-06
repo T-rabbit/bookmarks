@@ -227,3 +227,70 @@ test('83 v1.5 PWA manifest 正常返回且字段完整', async () => {
     assert.ok(Array.isArray(data.icons) && data.icons.length > 0);
   });
 });
+
+test('84 v1.6 自定义书签图标：上传/读取/304/删除、格式校验与跨用户隔离', async () => {
+  // 1x1 透明 PNG
+  const TINY_PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  await withServer(async (s) => {
+    const a = await registerUser(s, 'ica');
+    const b = await registerUser(s, 'icb');
+
+    const created = await request('POST', '/api/bookmarks', {
+      base: s.base,
+      cookie: a.cookie,
+      body: { url: 'http://192.168.8.28:8080', title: '1Panel' },
+    });
+    assert.equal(created.status, 201);
+    const id = created.json.item.id;
+    assert.equal(created.json.item.customIcon, '');
+
+    // 未上传时 GET -> 404
+    const missing = await request('GET', `/api/bookmarks/${id}/icon`, { base: s.base, cookie: a.cookie });
+    assertError(missing, 404);
+
+    // 伪造内容（非合法图片魔数）-> 400
+    const bad = await request('PUT', `/api/bookmarks/${id}/icon`, {
+      base: s.base,
+      cookie: a.cookie,
+      body: { dataUrl: 'data:image/png;base64,aGVsbG8=' },
+    });
+    assertError(bad, 400, 'invalid_icon');
+
+    // 正常上传 PNG
+    const up = await request('PUT', `/api/bookmarks/${id}/icon`, {
+      base: s.base,
+      cookie: a.cookie,
+      body: { dataUrl: TINY_PNG },
+    });
+    assert.equal(up.status, 200);
+    assert.match(up.json.item.customIcon, new RegExp(`^/api/bookmarks/${id}/icon\\?v=[0-9a-f]{16}$`));
+    assert.ok(up.json.rev);
+
+    // 读取图标 -> 200 image/png
+    const got = await request('GET', up.json.item.customIcon, { base: s.base, cookie: a.cookie });
+    assert.equal(got.status, 200);
+    const ct = typeof got.headers?.get === 'function' ? got.headers.get('content-type') : got.headers?.['content-type'];
+    assert.equal(ct, 'image/png');
+
+    // 跨用户隔离：B 读写删 A 的自定义图标一律 404
+    const crossGet = await request('GET', `/api/bookmarks/${id}/icon`, { base: s.base, cookie: b.cookie });
+    assertError(crossGet, 404);
+    const crossPut = await request('PUT', `/api/bookmarks/${id}/icon`, {
+      base: s.base,
+      cookie: b.cookie,
+      body: { dataUrl: TINY_PNG },
+    });
+    assertError(crossPut, 404);
+    const crossDel = await request('DELETE', `/api/bookmarks/${id}/icon`, { base: s.base, cookie: b.cookie });
+    assertError(crossDel, 404);
+
+    // 删除自定义图标 -> customIcon 恢复空串
+    const del = await request('DELETE', `/api/bookmarks/${id}/icon`, { base: s.base, cookie: a.cookie });
+    assert.equal(del.status, 200);
+    assert.equal(del.json.item.customIcon, '');
+    const after = await request('GET', `/api/bookmarks/${id}/icon`, { base: s.base, cookie: a.cookie });
+    assertError(after, 404);
+  });
+});

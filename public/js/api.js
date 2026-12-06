@@ -185,6 +185,9 @@ export const api = {
   create: (payload) => request('/api/bookmarks', { method: 'POST', body: payload }),
   update: (id, payload) => request(`/api/bookmarks/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
   remove: (id) => request(`/api/bookmarks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  uploadIcon: (id, dataUrl) =>
+    request(`/api/bookmarks/${encodeURIComponent(id)}/icon`, { method: 'PUT', body: { dataUrl } }),
+  deleteIcon: (id) => request(`/api/bookmarks/${encodeURIComponent(id)}/icon`, { method: 'DELETE' }),
   visit: (id) => request(`/api/bookmarks/${encodeURIComponent(id)}/visit`, { method: 'POST' }),
 
   /** v1.4：批量排序，数组下标即新的 sortOrder */

@@ -65,6 +65,7 @@ export function normalizeItem(raw) {
     createdAt: Number(raw.createdAt ?? raw.created_at ?? 0) || 0,
     updatedAt: Number(raw.updatedAt ?? raw.updated_at ?? 0) || 0,
     lastClickedAt: raw.lastClickedAt ?? raw.last_clicked_at ?? null,
+    customIcon: String(raw.customIcon ?? ''),
   };
   item._hay = haystackOf(item);
   return item;

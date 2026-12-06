@@ -1,5 +1,7 @@
 // src/api.js — 所有 /api 路由与处理函数（server.js 只负责装配、分发与静态托管）
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import {
   HttpError,
@@ -44,7 +46,58 @@ import { API_VERSION, computeAssetsFingerprint } from './version.js';
 const MAX_IMPORT_ITEMS = 5000;
 const MAX_REORDER_ITEMS = 2000;
 const MAX_BATCH_ITEMS = 500;
+const MAX_CUSTOM_ICON_BYTES = 512 * 1024;
 const MAX_INVITE_NOTE_LENGTH = 200;
+
+/** 校验并解析浏览器上传的图标 dataUrl（PNG/JPEG/GIF/WebP/ICO/SVG，≤ 512KB） */
+function parseCustomIconDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') {
+    throw new HttpError(400, 'invalid_icon', '请提供有效的图片数据');
+  }
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl.trim());
+  if (!match) {
+    throw new HttpError(400, 'invalid_icon', '仅支持 Base64 格式的图片（PNG/JPG/WebP/GIF/ICO/SVG）');
+  }
+  const declaredMime = match[1].toLowerCase();
+  const rawBase64 = match[2].replace(/\s+/g, '');
+  if (rawBase64.length > Math.ceil((MAX_CUSTOM_ICON_BYTES * 4) / 3) + 16) {
+    throw new HttpError(413, 'icon_too_large', '图标文件不能超过 512KB');
+  }
+  const buffer = Buffer.from(rawBase64, 'base64');
+  if (buffer.length === 0) throw new HttpError(400, 'invalid_icon', '图标内容为空');
+  if (buffer.length > MAX_CUSTOM_ICON_BYTES) {
+    throw new HttpError(413, 'icon_too_large', '图标文件不能超过 512KB');
+  }
+
+  // 按魔数识别真实图片类型，防止伪造 MIME
+  let mime = '';
+  if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    mime = 'image/png';
+  } else if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    mime = 'image/jpeg';
+  } else if (buffer.length >= 6 && buffer.subarray(0, 6).toString('ascii').startsWith('GIF8')) {
+    mime = 'image/gif';
+  } else if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    mime = 'image/webp';
+  } else if (buffer.length >= 4 && buffer[0] === 0 && buffer[1] === 0 && buffer[2] === 1 && buffer[3] === 0) {
+    mime = 'image/x-icon';
+  } else if (declaredMime === 'image/svg+xml') {
+    const head = buffer.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+    if (head.startsWith('<svg') || head.startsWith('<?xml')) {
+      mime = 'image/svg+xml';
+    }
+  }
+  if (!mime) {
+    throw new HttpError(400, 'invalid_icon', '不支持的图片格式（支持 PNG/JPG/WebP/GIF/ICO/SVG）');
+  }
+
+  const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+  return { buffer, mime, hash };
+}
 
 function requireUser(ctx) {
   if (!ctx.user) throw new HttpError(401, 'unauthorized', '请先登录');
@@ -371,6 +424,65 @@ function apiDeleteBookmark(ctx) {
   sendEmpty(ctx.req, ctx.res, 204, { ETag: etagOf(rev) });
 }
 
+/** v1.6：读取书签自定义图标（按 user_id 隔离，带长缓存 + ETag + 严格 CSP） */
+function apiGetBookmarkIcon(ctx) {
+  const user = requireUser(ctx);
+  const id = parseBookmarkId(ctx.params[0]);
+  const meta = ctx.app.store.getBookmarkIconMeta(user.id, id);
+  if (!meta) throw new HttpError(404, 'not_found', '未设置自定义图标');
+  const filePath = path.join(path.resolve(ctx.app.cfg.dataDir), 'custom-icons', `${meta.hash}.bin`);
+  let buffer;
+  try {
+    buffer = fs.readFileSync(filePath);
+  } catch {
+    throw new HttpError(404, 'not_found', '图标文件不存在');
+  }
+  const etag = etagOf(meta.hash);
+  const headers = {
+    ETag: etag,
+    'Cache-Control': 'private, max-age=2592000, immutable',
+    Vary: 'Cookie',
+  };
+  if (etagMatches(ctx.req.headers['if-none-match'], etag)) {
+    sendNotModified(ctx.req, ctx.res, headers);
+    return;
+  }
+  sendBuffer(ctx.req, ctx.res, 200, buffer, meta.mime, {
+    ...headers,
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+  });
+}
+
+/** v1.6：上传书签自定义图标（JSON {dataUrl}，支持本地内网站点） */
+async function apiUploadBookmarkIcon(ctx) {
+  const user = requireUser(ctx);
+  const id = parseBookmarkId(ctx.params[0]);
+  const existing = ctx.app.store.getBookmark(user.id, id);
+  if (!existing) throw new HttpError(404, 'not_found', '书签不存在');
+  const body = await readJsonBody(ctx.req, 2 * 1024 * 1024);
+  const { buffer, mime, hash } = parseCustomIconDataUrl(body.dataUrl);
+
+  const iconDir = path.join(path.resolve(ctx.app.cfg.dataDir), 'custom-icons');
+  fs.mkdirSync(iconDir, { recursive: true });
+  const filePath = path.join(iconDir, `${hash}.bin`);
+  if (!fs.existsSync(filePath)) {
+    fs.writeFileSync(filePath, buffer);
+  }
+
+  const item = ctx.app.store.setBookmarkIcon(user.id, id, { hash, mime });
+  if (!item) throw new HttpError(404, 'not_found', '书签不存在');
+  sendWriteJson(ctx, 200, { item });
+}
+
+/** v1.6：清除书签自定义图标（恢复默认自动抓取/首字母色块） */
+function apiDeleteBookmarkIcon(ctx) {
+  const user = requireUser(ctx);
+  const id = parseBookmarkId(ctx.params[0]);
+  const item = ctx.app.store.clearBookmarkIcon(user.id, id);
+  if (!item) throw new HttpError(404, 'not_found', '书签不存在');
+  sendWriteJson(ctx, 200, { item });
+}
+
 function apiVisitBookmark(ctx) {
   const user = requireUser(ctx);
   const id = parseBookmarkId(ctx.params[0]);
@@ -539,6 +651,9 @@ const ROUTES = [
   { method: 'GET', re: /^\/api\/bookmarks$/, handler: apiListBookmarks },
   { method: 'POST', re: /^\/api\/bookmarks$/, handler: apiCreateBookmark },
   { method: 'POST', re: /^\/api\/bookmarks\/batch$/, handler: apiBatchBookmarks },
+  { method: 'GET', re: /^\/api\/bookmarks\/([^/]+)\/icon$/, handler: apiGetBookmarkIcon },
+  { method: 'PUT', re: /^\/api\/bookmarks\/([^/]+)\/icon$/, handler: apiUploadBookmarkIcon },
+  { method: 'DELETE', re: /^\/api\/bookmarks\/([^/]+)\/icon$/, handler: apiDeleteBookmarkIcon },
   { method: 'POST', re: /^\/api\/bookmarks\/([^/]+)\/visit$/, handler: apiVisitBookmark },
   { method: 'PUT', re: /^\/api\/bookmarks\/reorder$/, handler: apiReorderBookmarks },
   { method: 'PUT', re: /^\/api\/bookmarks\/([^/]+)$/, handler: apiUpdateBookmark },

@@ -357,8 +357,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   // 数据接口交给 ETag / store 自己处理，SW 不插手
   if (url.pathname.startsWith('/api/')) return;
-  // SW 脚本自身、Range 请求不缓存
-  if (url.pathname === '/sw.js') return;
+  // SW 脚本自身、油猴/脚本猫 .user.js 安装脚本、Range 请求不拦截
+  if (url.pathname === '/sw.js' || url.pathname.endsWith('.user.js')) return;
   if (request.headers.has('range')) return;
 
   const nav = isNavigation(request);

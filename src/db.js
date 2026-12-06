@@ -95,6 +95,7 @@ export function serializeBookmark(row) {
     updatedAt: Number(row.updated_at),
     lastClickedAt: row.last_clicked_at === null || row.last_clicked_at === undefined ? null : Number(row.last_clicked_at),
     customIcon: iconHash ? `/api/bookmarks/${id}/icon?v=${iconHash}` : '',
+    altUrl: typeof row.alt_url === 'string' ? row.alt_url : '',
   };
 }
 
@@ -129,6 +130,10 @@ function migrateBookmarksSchema(database) {
   }
   if (!columns.has('icon_mime')) {
     database.exec("ALTER TABLE bookmarks ADD COLUMN icon_mime TEXT NOT NULL DEFAULT ''");
+  }
+  if (!columns.has('alt_url')) {
+    database.exec("ALTER TABLE bookmarks ADD COLUMN alt_url TEXT NOT NULL DEFAULT ''");
+    console.error('[bookmarks] 数据库迁移：bookmarks 表已新增 alt_url 列（支持内网/公网双地址）');
   }
   database.exec('CREATE INDEX IF NOT EXISTS idx_bookmarks_group ON bookmarks(user_id, group_name)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_bookmarks_sort ON bookmarks(user_id, sort_order)');
@@ -167,12 +172,12 @@ export function createStore(dataDir) {
     exportBookmarks: db.prepare('SELECT * FROM bookmarks WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC, id DESC'),
     bookmarkById: db.prepare('SELECT * FROM bookmarks WHERE id = ? AND user_id = ?'),
     insertBookmark: db.prepare(
-      `INSERT INTO bookmarks (user_id, url, title, description, tags, group_name, sort_order, is_favorite, click_count, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      `INSERT INTO bookmarks (user_id, url, alt_url, title, description, tags, group_name, sort_order, is_favorite, click_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     ),
     insertBookmarkIgnore: db.prepare(
-      `INSERT OR IGNORE INTO bookmarks (user_id, url, title, description, tags, group_name, sort_order, is_favorite, click_count, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      `INSERT OR IGNORE INTO bookmarks (user_id, url, alt_url, title, description, tags, group_name, sort_order, is_favorite, click_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     ),
     deleteBookmark: db.prepare('DELETE FROM bookmarks WHERE id = ? AND user_id = ?'),
     visitBookmark: db.prepare(
@@ -199,7 +204,7 @@ export function createStore(dataDir) {
     bookmarkIconMeta: db.prepare('SELECT icon_hash, icon_mime FROM bookmarks WHERE id = ? AND user_id = ?'),
     /** v1.2：rev 指纹只取关键列，必须按 user_id 过滤（隔离铁律） */
     revRows: db.prepare(
-      'SELECT id, updated_at, is_favorite, click_count, group_name, sort_order, icon_hash FROM bookmarks WHERE user_id = ? ORDER BY id ASC',
+      'SELECT id, updated_at, is_favorite, click_count, group_name, sort_order, icon_hash, alt_url FROM bookmarks WHERE user_id = ? ORDER BY id ASC',
     ),
     // ---- v1.1 邀请码 / 站长工具 ----
     insertInvite: db.prepare('INSERT INTO invites (code, created_at, created_by, note) VALUES (?, ?, ?, ?)'),
@@ -455,6 +460,7 @@ export function createStore(dataDir) {
       const info = stmt.insertBookmark.run(
         userId,
         fields.url,
+        fields.altUrl ?? '',
         fields.title,
         fields.description,
         JSON.stringify(fields.tags ?? []),
@@ -470,6 +476,7 @@ export function createStore(dataDir) {
       if (!getBookmark(userId, id)) return null;
       const fields = {};
       if (patch.url !== undefined) fields.url = patch.url;
+      if (patch.altUrl !== undefined) fields.alt_url = patch.altUrl;
       if (patch.title !== undefined) fields.title = patch.title;
       if (patch.description !== undefined) fields.description = patch.description;
       if (patch.tags !== undefined) fields.tags = JSON.stringify(patch.tags);
@@ -662,6 +669,7 @@ export function createStore(dataDir) {
           const info = stmt.insertBookmarkIgnore.run(
             userId,
             item.url,
+            item.altUrl ?? '',
             item.title,
             item.description,
             JSON.stringify(item.tags ?? []),

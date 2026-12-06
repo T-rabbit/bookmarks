@@ -227,6 +227,11 @@
       <div class="results-bar">
         <span class="results-count" id="results-count" aria-live="polite"></span>
         <span id="filter-pill-slot"></span>
+        <div id="net-mode" class="net-mode" role="group" aria-label="双地址访问模式" hidden>
+          <button type="button" class="net-mode-btn" data-net="auto" title="自动探测内网可达性，可达走内网否则走公网">自动</button>
+          <button type="button" class="net-mode-btn" data-net="lan" title="优先使用内网地址">内网</button>
+          <button type="button" class="net-mode-btn" data-net="public" title="优先使用公网地址">公网</button>
+        </div>
         <button id="batch-toggle" class="btn btn-ghost btn-sm batch-toggle-btn" type="button"
                 aria-pressed="false" title="多选书签进行批量操作">批量管理</button>
         <span class="results-hint" aria-hidden="true">

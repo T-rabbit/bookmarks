@@ -38,6 +38,14 @@ export function normalizeUrl(input) {
   return parsed.href;
 }
 
+/** 可选备用网址（内网/公网双地址）：空串返回 ''，非空按 normalizeUrl 校验 */
+export function normalizeOptionalUrl(input) {
+  if (input === undefined || input === null) return '';
+  if (typeof input !== 'string') throw new HttpError(400, 'invalid_url', '备用网址必须是字符串');
+  if (!input.trim()) return '';
+  return normalizeUrl(input);
+}
+
 /** 标题：空则回退 hostname，最长 300（按码点） */
 export function normalizeTitle(input, fallback) {
   const fallbackTitle = typeof fallback === 'string' && fallback ? fallback : '未命名书签';

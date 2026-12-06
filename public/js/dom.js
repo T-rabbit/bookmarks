@@ -111,6 +111,66 @@ export function prettyHost(url) {
   return host.replace(/^www\./, '');
 }
 
+/** 判断 URL 是否为内网/局域网地址（含 RFC1918 / CGNAT / localhost / .local / .lan） */
+export function isLanUrl(url) {
+  const host = hostOf(url).replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.lan') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.home.arpa')
+  ) {
+    return true;
+  }
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // Tailscale / CGNAT
+    if (a === 169 && b === 254) return true;
+    return false;
+  }
+  if (host === '::1' || /^f[cd]/i.test(host) || /^fe[89ab]/i.test(host)) return true;
+  return false;
+}
+
+/** 解析书签的内网/公网双地址信息 */
+export function resolveDualUrls(item) {
+  const url = String((item && item.url) || '');
+  const altUrl = String((item && item.altUrl) || '');
+  if (!altUrl) {
+    const lan = isLanUrl(url);
+    return {
+      hasDual: false,
+      lanUrl: lan ? url : '',
+      publicUrl: lan ? '' : url,
+      isLanPublicPair: false,
+    };
+  }
+  const urlIsLan = isLanUrl(url);
+  const altIsLan = isLanUrl(altUrl);
+  if (urlIsLan !== altIsLan) {
+    return {
+      hasDual: true,
+      lanUrl: urlIsLan ? url : altUrl,
+      publicUrl: urlIsLan ? altUrl : url,
+      isLanPublicPair: true,
+    };
+  }
+  return {
+    hasDual: true,
+    lanUrl: url,
+    publicUrl: altUrl,
+    isLanPublicPair: false,
+  };
+}
+
 /** 稳定色相：同一域名永远同一个颜色 */
 export function hueOf(seed) {
   const s = String(seed || '');

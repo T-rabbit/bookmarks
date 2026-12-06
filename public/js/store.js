@@ -5,9 +5,20 @@
  */
 
 import { api, apiMeta } from './api.js';
-import { hostOf, prettyHost } from './dom.js';
+import { hostOf, prettyHost, resolveDualUrls } from './dom.js';
 
 const CACHE_KEY = 'bm.state.v1';
+const NET_MODE_KEY = 'bm.net-mode';
+
+function readInitialNetMode() {
+  try {
+    const v = localStorage.getItem(NET_MODE_KEY);
+    if (v === 'auto' || v === 'lan' || v === 'public') return v;
+  } catch {
+    /* ignore */
+  }
+  return 'auto';
+}
 
 export const state = {
   user: null,
@@ -33,6 +44,10 @@ export const state = {
   /** v1.5 批量多选模式 */
   batchMode: false,
   checkedIds: new Set(),
+  /** v1.7 双地址访问模式：auto(自动探测内网) | lan(优先内网) | public(优先公网) */
+  netMode: readInitialNetMode(),
+  /** 自动探测结果：null(未探测) | true(内网可达) | false(内网不可达) */
+  lanReachable: null,
 };
 
 export function bumpVersion() {
@@ -66,6 +81,7 @@ export function normalizeItem(raw) {
     updatedAt: Number(raw.updatedAt ?? raw.updated_at ?? 0) || 0,
     lastClickedAt: raw.lastClickedAt ?? raw.last_clicked_at ?? null,
     customIcon: String(raw.customIcon ?? ''),
+    altUrl: String(raw.altUrl ?? raw.alt_url ?? ''),
   };
   item._hay = haystackOf(item);
   return item;
@@ -105,8 +121,10 @@ function haystackOf(item) {
   return [
     item.title,
     item.url,
+    item.altUrl || '',
     hostOf(item.url),
     prettyHost(item.url),
+    item.altUrl ? prettyHost(item.altUrl) : '',
     item.description,
     item.tags.join(' '),
     item.group,
@@ -733,4 +751,88 @@ export function refreshDerived() {
     clicks,
     users: state.stats ? Number(state.stats.users) || 0 : 0,
   };
+}
+
+/* ---------- v1.7 双地址（内网 / 公网）自动判断与手动切换 ---------- */
+export function hasAnyDualUrl() {
+  return state.items.some((item) => Boolean(item && item.altUrl));
+}
+
+export function setNetMode(mode) {
+  const next = mode === 'lan' || mode === 'public' ? mode : 'auto';
+  if (state.netMode === next) return;
+  state.netMode = next;
+  try {
+    localStorage.setItem(NET_MODE_KEY, next);
+  } catch {
+    /* ignore */
+  }
+  emit();
+  if (next === 'auto') probeLanReachability(true).catch(() => {});
+}
+
+let lastProbeAt = 0;
+let probePromise = null;
+
+/** 后台快速探测内网可达性（no-cors 600ms 超时），避免点击书签时异步弹窗被浏览器拦截 */
+export async function probeLanReachability(force = false) {
+  if (!force && Date.now() - lastProbeAt < 30000 && state.lanReachable !== null) {
+    return state.lanReachable;
+  }
+  if (probePromise) return probePromise;
+
+  const dualItems = state.items.map((item) => resolveDualUrls(item)).filter((d) => d.isLanPublicPair && d.lanUrl);
+  if (!dualItems.length) return null;
+  // 优先探测 https 内网地址（若存在），避免在 HTTPS 页面触发 Mixed Content 拦截
+  const pick = dualItems.find((d) => d.lanUrl.startsWith('https://')) || dualItems[0];
+  let probeUrl;
+  try {
+    probeUrl = `${new URL(pick.lanUrl).origin}/`;
+  } catch {
+    return null;
+  }
+
+  probePromise = (async () => {
+    let reachable = false;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 600);
+      await fetch(probeUrl, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      reachable = true;
+    } catch {
+      reachable = false;
+    }
+    lastProbeAt = Date.now();
+    if (state.lanReachable !== reachable) {
+      state.lanReachable = reachable;
+      emit();
+    }
+    return reachable;
+  })().finally(() => {
+    probePromise = null;
+  });
+  return probePromise;
+}
+
+/** 按当前网络模式返回书签的首选访问地址与备选地址 */
+export function activeUrlsFor(item) {
+  const dual = resolveDualUrls(item);
+  if (!dual.hasDual) {
+    return { primary: item.url, secondary: '', primaryLabel: '', secondaryLabel: '' };
+  }
+  const preferLan =
+    state.netMode === 'lan' || (state.netMode === 'auto' && state.lanReachable === true);
+  if (dual.isLanPublicPair) {
+    return preferLan
+      ? { primary: dual.lanUrl, secondary: dual.publicUrl, primaryLabel: '内网', secondaryLabel: '公网' }
+      : { primary: dual.publicUrl, secondary: dual.lanUrl, primaryLabel: '公网', secondaryLabel: '内网' };
+  }
+  return preferLan
+    ? { primary: dual.lanUrl, secondary: dual.publicUrl, primaryLabel: '主址', secondaryLabel: '备址' }
+    : { primary: dual.publicUrl, secondary: dual.lanUrl, primaryLabel: '备址', secondaryLabel: '主址' };
+}
+
+export function preferredUrlFor(item) {
+  return activeUrlsFor(item).primary;
 }

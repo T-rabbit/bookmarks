@@ -294,3 +294,50 @@ test('84 v1.6 自定义书签图标：上传/读取/304/删除、格式校验与
     assertError(after, 404);
   });
 });
+
+test('85 v1.7 双地址（内网/公网 altUrl）：创建、更新、清空与非法协议校验', async () => {
+  await withServer(async (s) => {
+    const u = await registerUser(s, 'dual');
+
+    // 创建时带内网 + 公网双地址
+    const c = await request('POST', '/api/bookmarks', {
+      base: s.base,
+      cookie: u.cookie,
+      body: {
+        url: 'http://192.168.8.28:8080',
+        altUrl: 'https://panel.391520.xyz',
+        title: '1Panel',
+      },
+    });
+    assert.equal(c.status, 201);
+    assert.equal(c.json.item.url, 'http://192.168.8.28:8080/');
+    assert.equal(c.json.item.altUrl, 'https://panel.391520.xyz/');
+    const id = c.json.item.id;
+
+    // 非法备用地址协议 -> 400
+    const bad = await request('PUT', `/api/bookmarks/${id}`, {
+      base: s.base,
+      cookie: u.cookie,
+      body: { altUrl: 'javascript:alert(1)' },
+    });
+    assertError(bad, 400, 'invalid_url');
+
+    // 更新备用地址
+    const up = await request('PUT', `/api/bookmarks/${id}`, {
+      base: s.base,
+      cookie: u.cookie,
+      body: { altUrl: 'https://p2.391520.xyz' },
+    });
+    assert.equal(up.status, 200);
+    assert.equal(up.json.item.altUrl, 'https://p2.391520.xyz/');
+
+    // 清空备用地址
+    const clr = await request('PUT', `/api/bookmarks/${id}`, {
+      base: s.base,
+      cookie: u.cookie,
+      body: { altUrl: '' },
+    });
+    assert.equal(clr.status, 200);
+    assert.equal(clr.json.item.altUrl, '');
+  });
+});

@@ -40,7 +40,9 @@ export function toggleGroupsCollapsed() {
    书签卡片
    ========================================================= */
 function cardFor(item, position = null) {
-  const host = prettyHost(item.url);
+  const urls = store.activeUrlsFor(item);
+  const activeUrl = urls.primary || item.url;
+  const host = prettyHost(activeUrl);
   const posLabel = position ? `，第 ${position.index} 项，共 ${position.total} 项` : '';
   const batchMode = Boolean(store.state.batchMode);
   const checked = batchMode && store.state.checkedIds.has(item.id);
@@ -55,11 +57,13 @@ function cardFor(item, position = null) {
   const titleNode = item.title || host;
   const titleProps = {
     class: 'card-title',
-    title: `${titleNode}\n${item.url}`,
+    title: urls.secondary
+      ? `${titleNode}\n${urls.primaryLabel}：${activeUrl}\n${urls.secondaryLabel}：${urls.secondary}`
+      : `${titleNode}\n${activeUrl}`,
   };
   // 只有 http/https 才渲染成真链接，其余（理论上后端已拦）只显示文本
-  const titleLink = isHttpUrl(item.url)
-    ? el('a', { ...titleProps, href: item.url, target: '_blank', rel: 'noopener noreferrer' })
+  const titleLink = isHttpUrl(activeUrl)
+    ? el('a', { ...titleProps, href: activeUrl, target: '_blank', rel: 'noopener noreferrer' })
     : el('span', titleProps);
   titleLink.append(document.createTextNode(titleNode));
 
@@ -104,6 +108,23 @@ function cardFor(item, position = null) {
   }
 
   const tags = el('div', { class: 'card-tags' });
+  // v1.7：双地址（内网/公网）一键切换访问按钮
+  if (urls.secondary) {
+    tags.append(
+      el(
+        'button',
+        {
+          class: 'chip chip-alt',
+          type: 'button',
+          'data-act': 'open-alt',
+          'data-url': urls.secondary,
+          title: `使用${urls.secondaryLabel}地址打开：${urls.secondary}`,
+        },
+        icon('external', { size: 10, stroke: 2.2 }),
+        el('span', { class: 'chip-text', text: urls.secondaryLabel }),
+      ),
+    );
+  }
   // v1.3：有分组时，在标签 chips 前显示分组小徽章（点击 = 只看这个分组）
   if (item.group) {
     tags.append(
@@ -590,11 +611,35 @@ export function render() {
     state.error || '',
     state.batchMode ? 'b1' : 'b0',
     state.batchMode ? [...state.checkedIds].sort((a, b) => a - b).join(',') : '',
+    state.netMode,
+    String(state.lanReachable),
   ].join('|');
   const rebuilt = gridKey !== lastKeys.grid;
   if (rebuilt) {
     renderGrid(visible);
     lastKeys.grid = gridKey;
+  }
+
+  /* ---------- v1.7 双地址访问模式切换条同步 ---------- */
+  const netModeEl = $('net-mode');
+  if (netModeEl) {
+    const showNet = state.ready && store.hasAnyDualUrl();
+    netModeEl.hidden = !showNet;
+    if (showNet) {
+      for (const btn of netModeEl.querySelectorAll('[data-net]')) {
+        const active = btn.dataset.net === state.netMode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+        if (btn.dataset.net === 'auto') {
+          btn.title =
+            state.lanReachable === true
+              ? '自动模式（当前已检测到内网可达 → 优先内网）'
+              : state.lanReachable === false
+                ? '自动模式（当前内网不可达 → 优先公网）'
+                : '自动探测内网可达性，可达走内网否则走公网';
+        }
+      }
+    }
   }
 
   /* ---------- v1.5 批量操作工具条同步 ---------- */
@@ -659,6 +704,9 @@ export function initViewEvents({ onFocusSearch } = {}) {
         return true;
       case 'copy':
         if (item) actions.copyLink(item);
+        return true;
+      case 'open-alt':
+        if (item && actionEl.dataset.url) actions.openItem(item, actionEl.dataset.url);
         return true;
       case 'move-group':
         if (item) groups.openMoveToGroup(actionEl, item);

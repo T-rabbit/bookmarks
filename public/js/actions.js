@@ -10,14 +10,15 @@ import { toast } from './toast.js';
 import * as store from './store.js';
 import { openEditor, openImport, confirmDelete, askConfirm, openBatchGroupDialog, openBatchTagsDialog } from './dialogs.js';
 
-/** 打开书签：新标签页打开 + 记录访问（先打开，避免被弹窗拦截） */
-export function openItem(item) {
+/** 打开书签：新标签页打开 + 记录访问（先打开，避免被弹窗拦截）；支持双地址自动/手动选择 */
+export function openItem(item, overrideUrl = '') {
   if (!item) return;
-  if (!isHttpUrl(item.url)) {
+  const targetUrl = overrideUrl || store.preferredUrlFor(item);
+  if (!isHttpUrl(targetUrl)) {
     toast('这个书签的网址无效，无法打开', 'error');
     return;
   }
-  window.open(item.url, '_blank', 'noopener,noreferrer');
+  window.open(targetUrl, '_blank', 'noopener,noreferrer');
   recordVisit(item);
 }
 
@@ -82,7 +83,8 @@ export async function toggleFavorite(item) {
 
 export async function copyLink(item) {
   if (!item) return;
-  const ok = await copyText(item.url);
+  const targetUrl = store.preferredUrlFor(item);
+  const ok = await copyText(targetUrl);
   toast(ok ? '链接已复制' : '复制失败，请手动复制', ok ? 'success' : 'error', 1800);
 }
 

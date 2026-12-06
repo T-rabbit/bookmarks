@@ -26,6 +26,7 @@ import {
   normalizeDescription,
   normalizeFavorite,
   normalizeGroup,
+  normalizeOptionalUrl,
   normalizeTags,
   normalizeTitle,
   normalizeUrl,
@@ -372,8 +373,10 @@ async function apiCreateBookmark(ctx) {
   const user = requireUser(ctx);
   const body = await readJsonBody(ctx.req);
   const url = normalizeUrl(body.url);
+  const altUrl = normalizeOptionalUrl(body.altUrl ?? body.alt_url);
   const fields = {
     url,
+    altUrl: altUrl === url ? '' : altUrl,
     title: normalizeTitle(body.title, hostnameOf(url)),
     description: normalizeDescription(body.description),
     tags: normalizeTags(body.tags),
@@ -398,6 +401,11 @@ async function apiUpdateBookmark(ctx) {
   const body = await readJsonBody(ctx.req);
   const patch = {};
   if ('url' in body) patch.url = normalizeUrl(body.url);
+  if ('altUrl' in body || 'alt_url' in body) {
+    const nextAlt = normalizeOptionalUrl(body.altUrl ?? body.alt_url);
+    const effectiveUrl = patch.url ?? existing.url;
+    patch.altUrl = nextAlt === effectiveUrl ? '' : nextAlt;
+  }
   if ('title' in body) patch.title = normalizeTitle(body.title, hostnameOf(patch.url ?? existing.url));
   if ('description' in body) patch.description = normalizeDescription(body.description);
   if ('tags' in body) patch.tags = normalizeTags(body.tags);

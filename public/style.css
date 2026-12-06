@@ -2537,10 +2537,6 @@ body.is-dragging * {
 }
 
 @media (max-width: 480px) {
-  .grid,
-  .skeleton-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   /* 375px：把顶栏压到一行不溢出（品牌只留图标） */
   .brand-name {
     display: none;
@@ -2752,4 +2748,129 @@ body.is-dragging * {
 }
 .icon-tool-btn.is-muted {
   color: var(--muted);
+}
+
+
+/* =============================================================
+   v1.7：双地址（内网/公网）切换条 + 手机端双列紧凑卡片布局
+   ============================================================= */
+.net-mode {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+.net-mode[hidden] {
+  display: none;
+}
+.net-mode-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.net-mode-btn:hover {
+  color: var(--text);
+}
+.net-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.chip-alt {
+  gap: 3px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.chip-alt:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 手机端：一行两列 + 紧凑卡片高度（375px 无横向溢出） */
+@media (max-width: 640px) {
+  .grid,
+  .skeleton-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .skeleton {
+    height: 82px;
+  }
+  .card {
+    padding: 9px 9px 7px;
+    gap: 4px;
+    border-radius: 12px;
+  }
+  .card-head {
+    gap: 7px;
+    align-items: center;
+  }
+  .card .favicon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .card-title {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  .card-domain {
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .card .star-btn {
+    width: 24px;
+    height: 24px;
+    margin: -2px -4px 0 0;
+  }
+  .card-desc {
+    font-size: 11.5px;
+    line-height: 1.35;
+    -webkit-line-clamp: 1;
+  }
+  .card-foot {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-top: 2px;
+    min-height: 22px;
+  }
+  .card-tags {
+    max-width: 100%;
+    max-height: 20px;
+  }
+  .card-tags .chip {
+    height: 18px;
+    padding: 0 6px;
+    font-size: 10.5px;
+    max-width: 78px;
+  }
+  .card-actions {
+    gap: 0;
+    margin-left: auto;
+  }
+  .card-actions .icon-btn,
+  .card-actions .drag-handle {
+    width: 24px;
+    height: 24px;
+  }
+  .card-actions .icon-btn .icon {
+    width: 13px;
+    height: 13px;
+  }
+  .results-bar {
+    gap: 6px;
+  }
 }

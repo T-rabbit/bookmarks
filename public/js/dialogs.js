@@ -213,6 +213,17 @@ function buildEditor() {
   );
   const iconTools = el('div', { class: 'icon-tools' }, iconFileInput, uploadIconBtn, browserIconBtn, clearIconBtn);
 
+  const altUrlInput = el('input', {
+    class: 'input',
+    id: 'field-alt-url',
+    type: 'url',
+    inputmode: 'url',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    placeholder: '可选，填写另一条内网或公网地址（如 https://app.example.com）',
+    'aria-label': '备用网址',
+  });
+
   const titleInput = el('input', {
     class: 'input',
     id: 'field-title',
@@ -254,6 +265,18 @@ function buildEditor() {
     preview,
     iconTools,
   );
+  const altUrlField = el(
+    'div',
+    { class: 'field' },
+    el(
+      'label',
+      { class: 'field-label', for: 'field-alt-url' },
+      '备用网址',
+      el('span', { class: 'opt' }, '可选，内网/公网双地址'),
+    ),
+    altUrlInput,
+    el('p', { class: 'hint', text: '同时填内网与公网地址后，会自动识别内网/公网，并支持自动判断或一键切换。' }),
+  );
   const titleField = el(
     'div',
     { class: 'field' },
@@ -288,7 +311,7 @@ function buildEditor() {
     el('p', { class: 'hint', text: '按回车或逗号确认一个标签；标签用来在左侧分类浏览。' }),
   );
 
-  const body = el('div', { class: 'dialog-body' }, urlField, titleField, groupField, descField, tagsField);
+  const body = el('div', { class: 'dialog-body' }, urlField, altUrlField, titleField, groupField, descField, tagsField);
 
   const formError = el('span', { class: 'form-error', role: 'alert' });
   const cancelBtn = el('button', { type: 'button', class: 'btn btn-ghost' }, '取消');
@@ -560,6 +583,7 @@ function buildEditor() {
   const reset = () => {
     formError.textContent = '';
     urlInput.classList.remove('is-invalid');
+    altUrlInput.classList.remove('is-invalid');
     titleInput.classList.remove('is-invalid');
     groupInput.classList.remove('is-invalid');
     iconDraft.action = 'keep';
@@ -570,6 +594,7 @@ function buildEditor() {
       sub.textContent = '修改后立刻生效';
       saveBtn.querySelector('.save-label').textContent = '保存';
       urlInput.value = ctx.item.url;
+      altUrlInput.value = ctx.item.altUrl || '';
       titleInput.value = ctx.item.title;
       groupInput.value = ctx.item.group || '';
       descInput.value = ctx.item.description || '';
@@ -579,6 +604,7 @@ function buildEditor() {
       sub.textContent = '';
       saveBtn.querySelector('.save-label').textContent = '添加';
       urlInput.value = '';
+      altUrlInput.value = '';
       titleInput.value = '';
       groupInput.value = '';
       descInput.value = '';
@@ -613,6 +639,20 @@ function buildEditor() {
       return;
     }
     urlInput.classList.remove('is-invalid');
+    altUrlInput.classList.remove('is-invalid');
+
+    let altUrl = '';
+    const rawAlt = altUrlInput.value.trim();
+    if (rawAlt) {
+      const altRes = normalizeUrlInput(rawAlt);
+      if (!altRes.ok) {
+        altUrlInput.classList.add('is-invalid');
+        altUrlInput.focus();
+        showError(`备用网址：${altRes.error}`);
+        return;
+      }
+      altUrl = altRes.url;
+    }
 
     const title = titleInput.value.trim();
     if (title.length > 300) {
@@ -628,6 +668,7 @@ function buildEditor() {
     }
     const payload = {
       url: urlRes.url,
+      altUrl,
       title,
       group,
       description: descInput.value.trim(),

@@ -191,6 +191,18 @@ function bindChrome() {
   $('batch-move')?.addEventListener('click', () => actions.batchMoveGroup());
   $('batch-tag')?.addEventListener('click', () => actions.batchAddTags());
   $('batch-delete')?.addEventListener('click', () => actions.batchDelete());
+
+  // v1.7 双地址（内网/公网）访问模式切换
+  $('net-mode')?.addEventListener('click', (e) => {
+    const btn = e.target instanceof Element ? e.target.closest('[data-net]') : null;
+    if (!btn) return;
+    store.setNetMode(btn.dataset.net);
+  });
+  window.addEventListener('online', () => {
+    if (store.state.netMode === 'auto' && store.hasAnyDualUrl()) {
+      store.probeLanReachability(true).catch(() => {});
+    }
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && store.state.batchMode && !document.querySelector('dialog[open]')) {
       store.setBatchMode(false);
@@ -294,6 +306,9 @@ async function syncSession() {
   }
   applyUser(user);
   await store.bootstrap();
+  if (store.state.netMode === 'auto' && store.hasAnyDualUrl()) {
+    store.probeLanReachability().catch(() => {});
+  }
 }
 
 async function boot() {
